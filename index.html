@@ -717,14 +717,10 @@ async function mostrarPantallaFichaje() {
   var cached = syncFichajesMap && syncFichajesMap[emp.nombre];
   var fichs = cached || [];
 
-  if (cached && cached.length > 0) {
-    document.getElementById('fichar-loading').style.display = 'none';
-    document.getElementById('fichar-content').style.display = 'flex';
-    renderFichar(fichs);
-  } else {
-    document.getElementById('fichar-loading').style.display = 'flex';
-    document.getElementById('fichar-content').style.display = 'none';
-  }
+  // Siempre se pregunta a Supabase el último fichaje antes de poner el botón:
+  // lo que recordaba la tablet puede estar viejo y dejaría fichar dos ENTRADAS seguidas.
+  document.getElementById('fichar-loading').style.display = 'flex';
+  document.getElementById('fichar-content').style.display = 'none';
 
   function renderFichar(fichs) {
     if (state.tiempoInterval) { clearInterval(state.tiempoInterval); state.tiempoInterval = null; }
@@ -787,25 +783,29 @@ async function mostrarPantallaFichaje() {
       document.getElementById('cam-off').style.display = 'flex';
     });
 
-  // Si no había caché, cargar los últimos fichajes del empleado
-  if (!cached || cached.length === 0) {
-    try {
-      var rows = await sbGet('fichajes', {
-        'select': 'fecha,tipo,hora',
-        'empleado_nombre': 'eq.' + emp.nombre,
-        'order': 'fecha.desc,hora.desc',
-        'limit': '10',
-      });
-      fichs = ordenarFichajes(rows.map(function(r) {
-        return { fecha: r.fecha, tipo: r.tipo, hora: r.hora };
-      }));
-      if (!syncFichajesMap) syncFichajesMap = {};
-      syncFichajesMap[emp.nombre] = fichs;
-    } catch(e) { console.warn('Error cargando fichajes:', e); }
-    renderFichar(fichs);
-    document.getElementById('fichar-loading').style.display = 'none';
-    document.getElementById('fichar-content').style.display = 'flex';
-  }
+  // Cargar SIEMPRE los últimos fichajes del empleado desde Supabase
+  // (si no hay conexión, se usa lo que recordaba la tablet)
+  try {
+    fichs = await leerUltimosFichajes(emp.nombre);
+    if (!syncFichajesMap) syncFichajesMap = {};
+    syncFichajesMap[emp.nombre] = fichs;
+  } catch(e) { console.warn('Error cargando fichajes:', e); }
+  if (state.empleadoActual !== emp) return;  // ya cambió de pantalla
+  renderFichar(fichs);
+  document.getElementById('fichar-loading').style.display = 'none';
+  document.getElementById('fichar-content').style.display = 'flex';
+}
+
+async function leerUltimosFichajes(nombre) {
+  var rows = await sbGet('fichajes', {
+    'select': 'fecha,tipo,hora',
+    'empleado_nombre': 'eq.' + nombre,
+    'order': 'fecha.desc,hora.desc',
+    'limit': '10',
+  });
+  return ordenarFichajes(rows.map(function(r) {
+    return { fecha: r.fecha, tipo: r.tipo, hora: r.hora };
+  }));
 }
 
 function cancelarFichaje() {
@@ -838,8 +838,31 @@ async function capturarFoto() {
 
 // ── Registrar fichaje en Supabase ─────────────────────────────────────────────
 async function registrarFichaje(tipo) {
-  if (state.tiempoInterval) { clearInterval(state.tiempoInterval); state.tiempoInterval = null; }
+  if (state.fichando) return;  // doble toque en el botón
+  state.fichando = true;
+  try { await registrarFichajeInner(tipo); } finally { state.fichando = false; }
+}
+
+async function registrarFichajeInner(tipo) {
   var emp  = state.empleadoActual;
+  // Después de una ENTRADA solo puede venir una SALIDA (y al revés).
+  // Se comprueba en Supabase justo antes de guardar.
+  try {
+    var ultimos = await leerUltimosFichajes(emp.nombre);
+    if (!syncFichajesMap) syncFichajesMap = {};
+    syncFichajesMap[emp.nombre] = ultimos;
+    var ultimoTipo = ultimos[0] ? ultimos[0].tipo : 'SALIDA';
+    if (ultimoTipo === tipo) {
+      alert(tipo === 'ENTRADA'
+        ? 'Ya tienes una ENTRADA abierta (' + fmtFecha(ultimos[0].fecha) + ' ' + fmtHora(ultimos[0].hora) + '). Primero ficha la SALIDA.'
+        : 'No tienes ninguna entrada abierta. Ficha primero la ENTRADA.');
+      if (state.stream) { state.stream.getTracks().forEach(function(t) { t.stop(); }); state.stream = null; }
+      mostrarPantallaFichaje();  // vuelve a poner el botón correcto
+      return;
+    }
+  } catch(e) { console.warn('No se pudo comprobar el último fichaje:', e); }
+
+  if (state.tiempoInterval) { clearInterval(state.tiempoInterval); state.tiempoInterval = null; }
   var foto = await capturarFoto();
   if (state.stream) { state.stream.getTracks().forEach(function(t) { t.stop(); }); state.stream = null; }
 
