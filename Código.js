@@ -1602,6 +1602,7 @@ function recalcularHoja(sheet) {
     if (fila.tipo === 'ENTRADA' && fila.turnoMins === null) {
       var salidaIdx = -1;
       for (var s = k + 1; s < filasValidas.length; s++) {
+        if (filasValidas[s].tipo === 'ENTRADA') break;  // otra entrada antes: esta queda SIN SALIDA (no se junta con la salida de otro turno)
         if (filasValidas[s].tipo === 'SALIDA' && filasValidas[s].turnoMins === null) { salidaIdx = s; break; }
       }
       if (salidaIdx !== -1) {
@@ -1847,6 +1848,7 @@ function analizarSeleccionAntiguo() {
     if(f.tipo==='ENTRADA'){
       var sal=null;
       for(var s=k+1;s<fichajesSel.length;s++){
+        if(fichajesSel[s].tipo==='ENTRADA') break;  // otra entrada antes: turno abierto
         if(fichajesSel[s].tipo==='SALIDA'){sal=fichajesSel[s];k=s+1;break;}
       }
       var dur=0;
@@ -2625,6 +2627,7 @@ function rellenarHorarioSemanal() {
         if (fichajes[k].tipo === 'ENTRADA') {
           var turno = { entrada: fichajes[k].hora, salida: null };
           for (var s = k + 1; s < fichajes.length; s++) {
+            if (fichajes[s].tipo === 'ENTRADA') break;  // otra entrada antes: turno sin salida
             if (fichajes[s].tipo === 'SALIDA') {
               turno.salida = fichajes[s].hora;
               k = s + 1;
@@ -2865,6 +2868,7 @@ function obtenerErroresMes(ss, nombreEmp, hace30ISO, limiteFinMs) {
       var salidaIdx = -1;
       for (var j = i + 1; j < fichajes.length; j++) {
         if (usados[j]) continue;
+        if (fichajes[j].tipo === 'ENTRADA') break;  // otra entrada antes: ENTRADA SIN SALIDA
         if (fichajes[j].tipo === 'SALIDA') { salidaIdx = j; break; }
       }
 
