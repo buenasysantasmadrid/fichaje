@@ -245,6 +245,13 @@ body {
 .btn-entrada:hover { background: #235229; }
 .btn-salida { background: var(--red); color: white; border-color: var(--red); }
 .btn-salida:hover { background: #8c1020; }
+.olvido { background: var(--amber-light); border: 1px solid #e8c98a; border-radius: var(--r-sm); padding: 14px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
+.olvido-tit { font-weight: 700; color: var(--amber); font-size: 15px; }
+.olvido-txt { font-size: 14px; color: var(--text); line-height: 1.4; }
+.olvido input[type=time] { font-size: 22px; padding: 10px; border-radius: var(--r-sm); border: 1px solid var(--border2); font-family: 'DM Sans', sans-serif; width: 100%; }
+.olvido-err { color: var(--red); font-size: 13px; font-weight: 600; min-height: 0; }
+.olvido-nota { font-size: 12px; color: var(--text2); }
+.btn-olvido-link { background: none; border: 1px dashed var(--amber); color: var(--amber); padding: 12px; border-radius: var(--r-sm); font-family: 'DM Sans', sans-serif; font-size: 14px; font-weight: 600; cursor: pointer; }
 .btn-disabled { background: var(--surface2); color: var(--text3); cursor: not-allowed; opacity: 0.45; border-color: var(--border); }
 .hist-wrap { margin-top: 0.25rem; }
 .hist-title { font-size: 10px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text2); margin-bottom: 8px; }
@@ -372,7 +379,17 @@ body {
           Sin cámara
         </div>
       </div>
+      <div id="olvido-wrap" class="olvido" style="display:none;">
+        <div class="olvido-tit">⚠️ No fichaste la salida</div>
+        <div class="olvido-txt" id="olvido-txt"></div>
+        <div class="olvido-txt"><b>¿A qué hora saliste?</b></div>
+        <input type="time" id="olvido-hora">
+        <div class="olvido-err" id="olvido-err"></div>
+        <button class="btn-fichar btn-entrada" id="btn-olvido" onclick="enviarOlvido()">Enviar la hora y registrar ENTRADA</button>
+        <div class="olvido-nota">Luciana recibe un aviso para aprobar esa hora.</div>
+      </div>
       <div class="action-btns">
+        <button id="btn-olvido-link" class="btn-olvido-link" style="display:none;" onclick="mostrarOlvido()">No fiché la salida del turno anterior</button>
         <button id="btn-entrada" class="btn-fichar btn-entrada" onclick="registrarFichaje('ENTRADA')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M14 12H3"/></svg>
           Registrar Entrada
@@ -729,6 +746,9 @@ async function mostrarPantallaFichaje() {
     var wrap = document.getElementById('fich-entrada-wrap');
     var btnE = document.getElementById('btn-entrada');
     var btnS = document.getElementById('btn-salida');
+    state.entradaAbierta = ultimoTipo === 'ENTRADA' ? ultimo : null;
+    document.getElementById('olvido-wrap').style.display = 'none';
+    document.getElementById('btn-olvido-link').style.display = 'none';
     if (ultimoTipo === 'ENTRADA') {
       wrap.style.display = 'grid';
       document.getElementById('fich-entrada-val').textContent = fmtFecha(ultimo.fecha) + ' · ' + fmtHora(ultimo.hora);
@@ -740,6 +760,10 @@ async function mostrarPantallaFichaje() {
       state.tiempoInterval = setInterval(tick, 30000);
       btnE.className = 'btn-fichar btn-disabled'; btnE.onclick = null; btnE.style.display = 'none';
       btnS.className = 'btn-fichar btn-salida'; btnS.onclick = function() { registrarFichaje('SALIDA'); }; btnS.style.display = '';
+      // ¿Se olvidó de fichar la salida? (14/12/2026, Luciana)
+      var olv = tipoOlvido(ultimo, new Date());
+      if (olv === 'seguro') { mostrarOlvido(); }
+      else if (olv === 'quizas') { document.getElementById('btn-olvido-link').style.display = ''; }
     } else {
       wrap.style.display = 'none';
       btnE.className = 'btn-fichar btn-entrada'; btnE.onclick = function() { registrarFichaje('ENTRADA'); }; btnE.style.display = '';
@@ -808,6 +832,114 @@ async function leerUltimosFichajes(nombre) {
   }));
 }
 
+// ── Salida olvidada (14/12/2026, Luciana) ─────────────────────────────────────
+// Si la ENTRADA abierta tiene más de 11 h, seguro que no fichó la salida: en vez
+// del botón SALIDA se le pregunta a qué hora salió. Si entró a mediodía (antes
+// de las 17:00) y ahora son las 19:30 o más, puede ser cualquiera de las dos
+// cosas: se deja SALIDA y el botón "No fiché la salida del turno anterior".
+// Al enviar: se guarda una SALIDA ahora (así nunca quedan dos ENTRADAS
+// seguidas), una solicitud para moverla a la hora que dice (Luciana la aprueba
+// en la app de RRHH y le llega un Telegram) y después la ENTRADA de ahora.
+var OLVIDO_MIN = 11 * 60;
+function tipoOlvido(entrada, ahora) {
+  var min = diferenciaMin(entrada, ahora);
+  if (min >= OLVIDO_MIN) return 'seguro';
+  var hoyMin = ahora.getHours() * 60 + ahora.getMinutes();
+  if (horaAMin(entrada.hora) < 17 * 60 && hoyMin >= 19 * 60 + 30) return 'quizas';
+  return null;
+}
+var DIAS_SEM = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+function fechaLarga(iso) {
+  var p = String(iso).substring(0,10).split('-');
+  var d = new Date(+p[0], +p[1]-1, +p[2]);
+  return DIAS_SEM[d.getDay()] + ' ' + p[2] + '/' + p[1];
+}
+function isoDe(d) {
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+function hhmmDe(d) {
+  return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}
+function mostrarOlvido() {
+  var e = state.entradaAbierta; if (!e) return;
+  document.getElementById('olvido-txt').textContent =
+    'Entraste el ' + fechaLarga(e.fecha) + ' a las ' + fmtHora(e.hora) + ' y no hay salida.';
+  document.getElementById('olvido-err').textContent = '';
+  document.getElementById('olvido-hora').value = '';
+  document.getElementById('olvido-wrap').style.display = 'flex';
+  document.getElementById('btn-olvido-link').style.display = 'none';
+  document.getElementById('btn-salida').style.display = 'none';
+}
+// Fecha y hora de la salida que dice: el día de la entrada, o el siguiente si es más temprano
+function salidaDeclarada(entrada, hora) {
+  var dE = fechaHoraADate(entrada.fecha, entrada.hora);
+  var dS = fechaHoraADate(entrada.fecha, hora);
+  if (dS.getTime() <= dE.getTime()) dS = new Date(dS.getTime() + 86400000);
+  return { date: dS, min: Math.round((dS.getTime() - dE.getTime()) / 60000) };
+}
+async function enviarOlvido() {
+  var errEl = document.getElementById('olvido-err');
+  var hora = document.getElementById('olvido-hora').value;
+  var emp = state.empleadoActual, e = state.entradaAbierta;
+  if (!e) return;
+  if (!hora) { errEl.textContent = 'Pon la hora a la que saliste.'; return; }
+  var sd = salidaDeclarada(e, hora), ahora = new Date();
+  if (sd.min < 5) { errEl.textContent = 'La salida tiene que ser después de la entrada (' + fmtHora(e.hora) + ').'; return; }
+  if (sd.min > OLVIDO_MIN) { errEl.textContent = 'Con esa hora el turno duraría más de 11 horas. Revisa la hora.'; return; }
+  if (sd.date.getTime() >= ahora.getTime() - 60000) { errEl.textContent = 'Esa hora todavía no ha pasado. Revisa la hora.'; return; }
+  if (state.fichando) return;
+  state.fichando = true;
+  var btn = document.getElementById('btn-olvido');
+  btn.disabled = true; btn.textContent = 'Enviando...';
+  try {
+    // ¿Sigue abierta esa misma entrada?
+    var ultimos = await leerUltimosFichajes(emp.nombre);
+    var u = ultimos[0];
+    if (!u || u.tipo !== 'ENTRADA' || u.fecha !== e.fecha || fmtHora(u.hora) !== fmtHora(e.hora)) {
+      state.fichando = false; mostrarPantallaFichaje(); return;
+    }
+    // 1) SALIDA de ahora (un minuto antes de la entrada que va a fichar)
+    var dF = new Date(ahora.getTime() - 60000);
+    var fechaF = isoDe(dF), horaF = hhmmDe(dF);
+    await sbPost('fichajes', { empleado_id: null, empleado_nombre: emp.nombre, fecha: fechaF, tipo: 'SALIDA', hora: horaF, hora_turno: '', hora_dia: '' });
+    espejoDato(emp.nombre, 'SALIDA', fechaF, horaF);
+    actualizarEstadoLocal(emp.nombre, 'SALIDA', fechaF, horaF + ':00');
+    // 2) Solicitud para moverla a la hora que dice (Luciana la aprueba)
+    var sol = {
+      id: 'SOL-' + Date.now(), emp: emp.nombre,
+      fechaEntradaOrig: e.fecha, fechaEntradaNueva: e.fecha,
+      horaEntradaActual: fmtHora(e.hora) + ':00', horaEntradaNueva: fmtHora(e.hora) + ':00',
+      fechaSalidaOrig: fechaF, fechaSalidaNueva: isoDe(sd.date),
+      horaSalidaActual: horaF + ':00', horaSalidaNueva: hora + ':00',
+      cambiaEntrada: false, cambiaSalida: true, eliminarTurno: false,
+      motivo: 'NO FICHÓ LA SALIDA (lo dice en la tablet)', emailEmp: emp.email || ''
+    };
+    try {
+      await sbPost('solicitudes', {
+        id: sol.id, empleado_nombre: sol.emp,
+        fecha_entrada_orig: sol.fechaEntradaOrig, fecha_entrada_nueva: sol.fechaEntradaNueva,
+        hora_entrada_actual: sol.horaEntradaActual, hora_entrada_nueva: sol.horaEntradaNueva,
+        fecha_salida_orig: sol.fechaSalidaOrig, fecha_salida_nueva: sol.fechaSalidaNueva,
+        hora_salida_actual: sol.horaSalidaActual, hora_salida_nueva: sol.horaSalidaNueva,
+        cambia_entrada: false, cambia_salida: true, eliminar_turno: false, fichaje_nuevo: false,
+        motivo: sol.motivo, estado: 'pendiente', email_empleado: sol.emailEmp
+      });
+    } catch (eSol) { console.warn('Solicitud no guardada:', eSol); }
+    // Hoja SOLICITUDES + Telegram a Luciana
+    fetch(APPS_SCRIPT_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ action: 'guardarSolicitud' }, sol)) }).catch(function() {});
+  } catch (err) {
+    state.fichando = false;
+    btn.disabled = false; btn.textContent = 'Enviar la hora y registrar ENTRADA';
+    errEl.textContent = 'No hay conexión. Vuelve a intentarlo en un momento.';
+    return;
+  }
+  state.fichando = false;
+  btn.disabled = false; btn.textContent = 'Enviar la hora y registrar ENTRADA';
+  // 3) La ENTRADA de ahora, como siempre (foto incluida)
+  registrarFichaje('ENTRADA');
+}
+
 function cancelarFichaje() {
   if (state.tiempoInterval) { clearInterval(state.tiempoInterval); state.tiempoInterval = null; }
   if (state.stream) { state.stream.getTracks().forEach(function(t) { t.stop(); }); state.stream = null; }
@@ -860,7 +992,14 @@ async function registrarFichajeInner(tipo) {
       mostrarPantallaFichaje();  // vuelve a poner el botón correcto
       return;
     }
-  } catch(e) { console.warn('No se pudo comprobar el último fichaje:', e); }
+  } catch(e) {
+    // Sin poder comprobar no se ficha: podría quedar una ENTRADA sin SALIDA (o al revés)
+    console.warn('No se pudo comprobar el último fichaje:', e);
+    alert('No hay conexión y no se puede comprobar tu último fichaje. Vuelve a intentarlo en un momento.');
+    if (state.stream) { state.stream.getTracks().forEach(function(t) { t.stop(); }); state.stream = null; }
+    mostrarPantallaFichaje();
+    return;
+  }
 
   if (state.tiempoInterval) { clearInterval(state.tiempoInterval); state.tiempoInterval = null; }
   var foto = await capturarFoto();
@@ -888,20 +1027,27 @@ async function registrarFichajeInner(tipo) {
     }
   }
 
-  // Actualizar estado local inmediatamente (UI optimista)
+  // Guardar en Supabase (sin foto en base64 — columna foto no existe en el schema).
+  // Se espera a que esté guardado: si falla, no se da por fichado.
+  try {
+    await sbPost('fichajes', {
+      empleado_id:     null,          // opcional, se puede omitir
+      empleado_nombre: emp.nombre,
+      fecha:           fecha,
+      tipo:            tipo,
+      hora:            hora.substring(0,5),  // HH:MM
+      hora_turno:      '',
+      hora_dia:        '',
+    });
+  } catch(e) {
+    console.warn('Error guardando fichaje en Supabase:', e);
+    alert('No se ha podido guardar el fichaje (sin conexión). Vuelve a fichar en un momento.');
+    mostrarPantallaFichaje();
+    return;
+  }
+
   _ultimoFichajeTs = Date.now();  // evita sync inmediato al volver a pantalla principal
   actualizarEstadoLocal(emp.nombre, tipo, fecha, hora);
-
-  // Guardar en Supabase (sin foto en base64 — columna foto no existe en el schema)
-  sbPost('fichajes', {
-    empleado_id:     null,          // opcional, se puede omitir
-    empleado_nombre: emp.nombre,
-    fecha:           fecha,
-    tipo:            tipo,
-    hora:            hora.substring(0,5),  // HH:MM
-    hora_turno:      '',
-    hora_dia:        '',
-  }).catch(function(e) { console.warn('Error guardando fichaje en Supabase:', e); });
 
   // Espejo en Google Sheet (fire-and-forget, no bloquea la UI)
   espejoDato(emp.nombre, tipo, fecha, hora.substring(0,5));

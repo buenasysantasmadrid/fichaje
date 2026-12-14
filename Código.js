@@ -1050,12 +1050,12 @@ function guardarSolicitudInner(data) {
   var lineaE = cambiaEntrada
     ? (hayFE ? 'ENTRADA: <s>' + fEntradaOrig + '</s> <s>' + data.horaEntradaActual + '</s> → ' + fEntradaNueva + ' ' + data.horaEntradaNueva
              : 'ENTRADA: ' + fEntradaOrig + ' <s>' + data.horaEntradaActual + '</s> → ' + data.horaEntradaNueva)
-    : 'ENTRADA: ' + fEntradaOrig + ' ' + data.horaSalidaActual;
+    : 'ENTRADA: ' + fEntradaOrig + ' ' + data.horaEntradaActual;
 
   var lineaS = cambiaSalida
     ? (hayFS ? 'SALIDA: <s>' + fSalidaOrig + '</s> <s>' + data.horaSalidaActual + '</s> → ' + fSalidaNueva + ' ' + data.horaSalidaNueva
              : 'SALIDA: ' + fSalidaOrig + ' <s>' + data.horaSalidaActual + '</s> → ' + data.horaSalidaNueva)
-    : 'SALIDA: ' + fSalidaOrig + ' ' + data.horaEntradaActual;
+    : 'SALIDA: ' + fSalidaOrig + ' ' + data.horaSalidaActual;
 
   enviarTelegram('🔄 <b>' + tituloCambio + '</b>\n<b>' + data.emp + '</b>\n\n'
     + lineaE + '\n' + lineaS + '\n'
