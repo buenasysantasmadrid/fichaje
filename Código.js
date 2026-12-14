@@ -2483,7 +2483,8 @@ function resp(obj) {
 // HORARIO SEMANAL
 // ══════════════════════════════════════════════════════════════════════════════
 
-var EMPLEADOS_HORARIO = ['Ramiro', 'Luciana', 'Yamila', 'Julio', 'Shenay', 'Jennifer', 'Juliana', 'Jessica'];
+// Ramiro ya no está (14/12/2026, Luciana): su bloque (fila 5) no se rellena
+var EMPLEADOS_HORARIO = ['Luciana', 'Yamila', 'Julio', 'Shenay', 'Jennifer', 'Juliana', 'Jessica'];
 
 var FILAS_EMPLEADOS_HORARIO = {
   'Ramiro':   5,
